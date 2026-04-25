@@ -50,7 +50,7 @@ data "aws_security_group" "agent" {
 # ── Jenkins Controller EC2 ────────────────────────────────────────────────────
 resource "aws_instance" "jenkins_controller" {
   ami                    = data.aws_ami.amazon_linux_2.id
-  instance_type          = "t3.medium"
+  instance_type          = "t3.small"
   subnet_id              = var.public_subnet_id
   vpc_security_group_ids = [data.aws_security_group.controller.id]
   key_name               = var.key_pair_name
@@ -103,7 +103,7 @@ resource "aws_instance" "jenkins_controller" {
 # ── Jenkins Agent EC2 (private subnet) ───────────────────────────────────────
 resource "aws_instance" "jenkins_agent" {
   ami                    = data.aws_ami.amazon_linux_2.id
-  instance_type          = "t3.medium"
+  instance_type          = "t3.small"
   subnet_id              = var.private_subnet_id
   vpc_security_group_ids = [data.aws_security_group.agent.id]
   key_name               = var.key_pair_name
