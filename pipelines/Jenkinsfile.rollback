@@ -1,0 +1,124 @@
+// ============================================================
+// Blue-Green Manual Rollback Pipeline – DevOps Assignment 4
+// Task 7: Flip ALB listener back to the previous color
+// ============================================================
+pipeline {
+
+    agent { label 'linux-agent' }
+
+    environment {
+        AWS_REGION   = 'us-east-1'
+        ALB_ARN      = "${ALB_ARN_PARAM}"        // Set in Jenkins job config
+        TG_BLUE_ARN  = "${TG_BLUE_ARN_PARAM}"
+        TG_GREEN_ARN = "${TG_GREEN_ARN_PARAM}"
+        DEPLOY_LOG_S3 = "${DEPLOY_LOG_S3_PARAM}" // e.g. s3://my-bucket/deployments/log.json
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 15, unit: 'MINUTES')
+        timestamps()
+    }
+
+    stages {
+
+        stage('Detect Current Live Color') {
+            steps {
+                withCredentials([
+                    [
+                        $class:            'AmazonWebServicesCredentialsBinding',
+                        credentialsId:     'aws-credentials',
+                        accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+                        secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ]
+                ]) {
+                    script {
+                        def listenerArn = sh(
+                            returnStdout: true,
+                            script: """
+                                aws elbv2 describe-listeners \
+                                  --load-balancer-arn ${ALB_ARN} \
+                                  --region ${AWS_REGION} \
+                                  --query 'Listeners[?Port==`80`].ListenerArn' \
+                                  --output text
+                            """
+                        ).trim()
+                        env.LISTENER_ARN = listenerArn
+
+                        def currentTg = sh(
+                            returnStdout: true,
+                            script: """
+                                aws elbv2 describe-rules \
+                                  --listener-arn ${listenerArn} \
+                                  --region ${AWS_REGION} \
+                                  --query 'Rules[?IsDefault==\`true\`].Actions[0].TargetGroupArn' \
+                                  --output text
+                            """
+                        ).trim()
+
+                        if (currentTg == env.TG_BLUE_ARN) {
+                            env.CURRENT_COLOR  = 'blue'
+                            env.ROLLBACK_COLOR = 'green'
+                            env.ROLLBACK_TG    = env.TG_GREEN_ARN
+                        } else {
+                            env.CURRENT_COLOR  = 'green'
+                            env.ROLLBACK_COLOR = 'blue'
+                            env.ROLLBACK_TG    = env.TG_BLUE_ARN
+                        }
+                        echo "Current live: ${env.CURRENT_COLOR} → rolling back to: ${env.ROLLBACK_COLOR}"
+                    }
+                }
+            }
+        }
+
+        stage('Flip ALB Listener') {
+            steps {
+                withCredentials([
+                    [
+                        $class:            'AmazonWebServicesCredentialsBinding',
+                        credentialsId:     'aws-credentials',
+                        accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+                        secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ]
+                ]) {
+                    sh """
+                        aws elbv2 modify-listener \
+                          --listener-arn ${LISTENER_ARN} \
+                          --region ${AWS_REGION} \
+                          --default-actions Type=forward,TargetGroupArn=${ROLLBACK_TG}
+                    """
+                    echo "✅ Traffic switched to ${env.ROLLBACK_COLOR}"
+                }
+            }
+        }
+
+        stage('Write Rollback Log') {
+            steps {
+                withCredentials([
+                    [
+                        $class:            'AmazonWebServicesCredentialsBinding',
+                        credentialsId:     'aws-credentials',
+                        accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+                        secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ]
+                ]) {
+                    script {
+                        def ts  = sh(returnStdout: true, script: 'date -u +"%Y-%m-%dT%H:%M:%SZ"').trim()
+                        def entry = """{"timestamp":"${ts}","gitSha":"manual-rollback","imageTag":"rollback","previousColor":"${env.CURRENT_COLOR}","newColor":"${env.ROLLBACK_COLOR}","result":"rolled-back"}"""
+                        sh """
+                            aws s3 cp ${DEPLOY_LOG_S3} /tmp/deploy-log.json 2>/dev/null || echo '' > /tmp/deploy-log.json
+                            echo '${entry}' >> /tmp/deploy-log.json
+                            aws s3 cp /tmp/deploy-log.json ${DEPLOY_LOG_S3}
+                        """
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always { cleanWs() }
+        success { echo "✅ Rollback complete. Live: ${env.ROLLBACK_COLOR}" }
+        failure { echo "❌ Rollback FAILED – manual intervention required." }
+    }
+}

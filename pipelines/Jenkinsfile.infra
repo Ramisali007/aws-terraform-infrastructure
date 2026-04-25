@@ -1,0 +1,178 @@
+// ============================================================
+// Terraform Infrastructure Pipeline – DevOps Assignment 4
+// Task 6: Parameterized infra-pipeline
+// ============================================================
+pipeline {
+
+    agent { label 'linux-agent' }
+
+    parameters {
+        choice(
+            name: 'ACTION',
+            choices: ['plan', 'apply', 'destroy'],
+            description: 'Terraform action to perform'
+        )
+        booleanParam(
+            name: 'AUTO_APPROVE',
+            defaultValue: false,
+            description: 'Skip manual approval step (use with caution)'
+        )
+    }
+
+    environment {
+        TF_DIR        = 'assignment-4/terraform'
+        TF_IN_AUTOMATION = 'true'
+        AWS_REGION    = 'us-east-1'
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 90, unit: 'MINUTES')
+        timestamps()
+        ansiColor('xterm')
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        // ── Fmt & Validate ────────────────────────────────────
+        stage('Fmt & Validate') {
+            steps {
+                withCredentials([
+                    [
+                        $class:            'AmazonWebServicesCredentialsBinding',
+                        credentialsId:     'aws-credentials',
+                        accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+                        secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ]
+                ]) {
+                    dir(env.TF_DIR) {
+                        sh '''
+                            terraform init -backend=false
+                            terraform fmt -check -recursive
+                            terraform validate
+                        '''
+                    }
+                }
+            }
+        }
+
+        // ── Security Scan (tfsec) ─────────────────────────────
+        stage('Security Scan') {
+            steps {
+                dir(env.TF_DIR) {
+                    sh '''
+                        tfsec . \
+                          --severity HIGH \
+                          --format lovely \
+                          --out tfsec-report.txt \
+                          || (cat tfsec-report.txt && exit 1)
+                    '''
+                }
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: "${env.TF_DIR}/tfsec-report.txt", allowEmptyArchive: true
+                }
+            }
+        }
+
+        // ── Plan ──────────────────────────────────────────────
+        stage('Plan') {
+            steps {
+                withCredentials([
+                    [
+                        $class:            'AmazonWebServicesCredentialsBinding',
+                        credentialsId:     'aws-credentials',
+                        accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+                        secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ]
+                ]) {
+                    dir(env.TF_DIR) {
+                        sh '''
+                            terraform init
+                            terraform plan -out=tfplan -input=false
+                            terraform show -no-color tfplan > tfplan.txt
+                        '''
+                    }
+                }
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: "${env.TF_DIR}/tfplan.txt", allowEmptyArchive: true
+                }
+            }
+        }
+
+        // ── Manual Approval ───────────────────────────────────
+        stage('Manual Approval') {
+            when {
+                allOf {
+                    anyOf {
+                        expression { params.ACTION == 'apply' }
+                        expression { params.ACTION == 'destroy' }
+                    }
+                    expression { !params.AUTO_APPROVE }
+                }
+            }
+            steps {
+                timeout(time: 30, unit: 'MINUTES') {
+                    input(
+                        message: "Proceed with terraform ${params.ACTION}?",
+                        ok: 'Approve',
+                        submitter: 'admin',
+                        submitterParameter: 'APPROVED_BY',
+                        parameters: [
+                            text(
+                                name: 'APPROVAL_REASON',
+                                defaultValue: '',
+                                description: 'Reason for approval'
+                            )
+                        ]
+                    )
+                }
+            }
+        }
+
+        // ── Apply / Destroy ───────────────────────────────────
+        stage('Apply / Destroy') {
+            when {
+                anyOf {
+                    expression { params.ACTION == 'apply' }
+                    expression { params.ACTION == 'destroy' }
+                }
+            }
+            steps {
+                withCredentials([
+                    [
+                        $class:            'AmazonWebServicesCredentialsBinding',
+                        credentialsId:     'aws-credentials',
+                        accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+                        secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ]
+                ]) {
+                    dir(env.TF_DIR) {
+                        script {
+                            if (params.ACTION == 'apply') {
+                                sh 'terraform apply -input=false tfplan'
+                            } else {
+                                sh 'terraform destroy -auto-approve -input=false'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always { cleanWs() }
+        success { echo "✅ infra-pipeline [${params.ACTION}] succeeded." }
+        failure { echo "❌ infra-pipeline [${params.ACTION}] FAILED." }
+    }
+}

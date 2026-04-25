@@ -1,0 +1,13 @@
+output "vpc_id"              { value = aws_vpc.main.id }
+output "public_subnet_a_id"  { value = aws_subnet.public_a.id }
+output "public_subnet_b_id"  { value = aws_subnet.public_b.id }
+output "private_subnet_a_id" { value = aws_subnet.private_a.id }
+output "private_subnet_b_id" { value = aws_subnet.private_b.id }
+output "alb_dns_name"        { value = aws_lb.main.dns_name }
+output "alb_arn"             { value = aws_lb.main.arn }
+output "tg_blue_arn"         { value = aws_lb_target_group.blue.arn }
+output "tg_green_arn"        { value = aws_lb_target_group.green.arn }
+output "ecr_repository_url"  { value = aws_ecr_repository.app.repository_url }
+output "sonarqube_public_ip" { value = aws_instance.sonarqube.public_ip }
+output "deploy_log_bucket"   { value = aws_s3_bucket.deploy_log.bucket }
+output "tf_state_bucket"     { value = aws_s3_bucket.tf_state.bucket }
