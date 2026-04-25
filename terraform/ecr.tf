@@ -34,7 +34,7 @@ resource "aws_ecr_lifecycle_policy" "app" {
         description  = "Keep only the 10 most recent tagged images"
         selection = {
           tagStatus     = "tagged"
-          tagPrefixList = ["v", "main", ""]
+          tagPrefixList = ["v", "main"]
           countType     = "imageCountMoreThan"
           countNumber   = 10
         }
