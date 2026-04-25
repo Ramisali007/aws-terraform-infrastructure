@@ -1,0 +1,39 @@
+# Core required plugins (name:version – omit version for latest)
+# Generated list for Assignment 4
+
+# Pipeline family
+pipeline:latest
+workflow-aggregator:latest
+pipeline-stage-view:latest
+blueocean:latest
+
+# SCM
+git:latest
+github:latest
+github-branch-source:latest
+
+# Docker
+docker-workflow:latest
+docker-commons:latest
+
+# Credentials
+credentials-binding:latest
+plain-credentials:latest
+
+# Notifications
+email-ext:latest
+mailer:latest
+
+# Reporting
+junit:latest
+htmlpublisher:latest
+
+# SonarQube
+sonar:latest
+
+# Utility
+pipeline-utility-steps:latest
+ansicolor:latest
+timestamper:latest
+build-timeout:latest
+ws-cleanup:latest

@@ -1,0 +1,13 @@
+# Trivy ignore file – CVEs explicitly accepted with justification
+# Each entry must have a comment explaining the risk acceptance decision.
+#
+# Format: CVE-ID  [optional-package]  # justification
+
+# Example (remove/replace with real CVEs found during scan):
+# CVE-2023-XXXX  # Low severity in an indirect dev dependency; not reachable in production image.
+
+# ── Node.js 20 Alpine base ────────────────────────────────────────────────────
+# If any CVE is listed here it is because:
+#  1. It has no available upstream fix at the time of submission, OR
+#  2. It affects only a build-stage package not present in the runtime image.
+# All HIGH/CRITICAL CVEs with an available fix MUST be patched, not ignored.

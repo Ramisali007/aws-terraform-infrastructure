@@ -1,0 +1,202 @@
+// ============================================================
+// Main Application Pipeline – DevOps Assignment 4
+// Tasks 2, 3, 4, 5 combined
+// ============================================================
+@Library('devops-shared-lib') _
+
+pipeline {
+
+    agent { label 'linux-agent' }
+
+    // ── Environment & Credentials ─────────────────────────────
+    environment {
+        APP_NAME     = 'devops-app'
+        AWS_REGION   = 'us-east-1'
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        ECR_REPO     = "${ECR_REGISTRY}/${APP_NAME}"
+        SONAR_PROJECT_KEY = 'devops-app'
+
+        // Injected from Jenkins Credentials (no plaintext)
+        NOTIFY_EMAIL = credentials('notify-email')
+    }
+
+    options {
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 60, unit: 'MINUTES')
+        timestamps()
+        ansiColor('xterm')
+    }
+
+    stages {
+
+        // ── Stage 1: Checkout ─────────────────────────────────
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    env.GIT_SHA      = sh(returnStdout: true, script: 'git rev-parse --short HEAD').trim()
+                    env.BRANCH_NAME2 = sh(returnStdout: true, script: 'git rev-parse --abbrev-ref HEAD').trim()
+                    echo "Branch: ${env.BRANCH_NAME2}  SHA: ${env.GIT_SHA}"
+                }
+            }
+        }
+
+        // ── Stage 2: Build ────────────────────────────────────
+        stage('Build') {
+            steps {
+                dir('assignment-4/app') {
+                    sh 'npm ci'
+                }
+            }
+        }
+
+        // ── Stage 3: Static Analysis (SonarQube) ─────────────
+        stage('Static Analysis') {
+            steps {
+                dir('assignment-4/app') {
+                    // Generate coverage report before sonar scan
+                    sh 'npm run coverage || true'
+                }
+                // runSonarScan is a shared-library var (Task 3)
+                runSonarScan([
+                    projectKey:  env.SONAR_PROJECT_KEY,
+                    projectDir:  'assignment-4/app',
+                    sonarServer: 'sonarqube-server'
+                ])
+            }
+            post {
+                always {
+                    // Block pipeline until Quality Gate result is returned
+                    timeout(time: 5, unit: 'MINUTES') {
+                        waitForQualityGate abortPipeline: true
+                    }
+                }
+            }
+        }
+
+        // ── Stage 4: Test (parallel unit + integration) ───────
+        stage('Test') {
+            parallel {
+                stage('Unit Tests') {
+                    steps {
+                        dir('assignment-4/app') {
+                            sh 'JEST_JUNIT_OUTPUT_DIR=reports/unit JEST_JUNIT_OUTPUT_NAME=results.xml npm run test:unit'
+                        }
+                    }
+                    post {
+                        always {
+                            junit 'assignment-4/app/reports/unit/results.xml'
+                        }
+                    }
+                }
+                stage('Integration Tests') {
+                    steps {
+                        dir('assignment-4/app') {
+                            sh 'JEST_JUNIT_OUTPUT_DIR=reports/integration JEST_JUNIT_OUTPUT_NAME=results.xml npm run test:integration'
+                        }
+                    }
+                    post {
+                        always {
+                            junit 'assignment-4/app/reports/integration/results.xml'
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Stage 5: Package ──────────────────────────────────
+        stage('Package') {
+            steps {
+                dir('assignment-4/app') {
+                    sh 'tar -czf devops-app-${GIT_SHA}.tar.gz src package.json'
+                    archiveArtifacts artifacts: "devops-app-${env.GIT_SHA}.tar.gz", fingerprint: true
+                }
+            }
+        }
+
+        // ── Stage 6: Container Build ──────────────────────────
+        stage('Container Build') {
+            steps {
+                // buildAndPushImage is a shared-library var (Task 3)
+                buildAndPushImage([
+                    imageName:   env.APP_NAME,
+                    ecrRepo:     env.ECR_REPO,
+                    gitSha:      env.GIT_SHA,
+                    branchName:  env.BRANCH_NAME2,
+                    dockerfilePath: 'assignment-4/app/Dockerfile',
+                    context:     'assignment-4/app'
+                ])
+            }
+        }
+
+        // ── Stage 7: Security Scan (Trivy) ───────────────────
+        stage('Security Scan') {
+            steps {
+                sh """
+                    trivy image \
+                      --exit-code 1 \
+                      --severity HIGH,CRITICAL \
+                      --ignore-unfixed \
+                      --ignorefile assignment-4/.trivyignore \
+                      --format table \
+                      --output trivy-report.txt \
+                      ${ECR_REPO}:${GIT_SHA}
+                """
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-report.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
+        // ── Stage 8: Push to ECR ─────────────────────────────
+        stage('Push to ECR') {
+            steps {
+                sh """
+                    aws ecr get-login-password --region ${AWS_REGION} \
+                      | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+
+                    docker push ${ECR_REPO}:${GIT_SHA}
+                    docker push ${ECR_REPO}:${BRANCH_NAME2}
+                """
+            }
+        }
+
+        // ── Stage 9: Deploy (main branch only) ───────────────
+        stage('Deploy') {
+            when { branch 'main' }
+            steps {
+                echo "Triggering Blue-Green deployment for SHA ${env.GIT_SHA}..."
+                build job: 'deploy-blue-green',
+                      parameters: [string(name: 'IMAGE_TAG', value: env.GIT_SHA)],
+                      wait: true
+            }
+        }
+    }
+
+    // ── Post Handlers ─────────────────────────────────────────
+    post {
+        always {
+            archiveArtifacts artifacts: 'assignment-4/app/coverage/**', allowEmptyArchive: true
+            cleanWs()
+        }
+        success {
+            // notifySlack is a shared-library var (Task 3) – configured to send email
+            notifySlack([
+                status:     'SUCCESS',
+                message:    "✅ Build #${BUILD_NUMBER} passed on branch ${BRANCH_NAME}",
+                buildUrl:   BUILD_URL,
+                recipient:  env.NOTIFY_EMAIL
+            ])
+        }
+        failure {
+            notifySlack([
+                status:     'FAILURE',
+                message:    "❌ Build #${BUILD_NUMBER} FAILED on branch ${BRANCH_NAME} – check the logs: ${BUILD_URL}console",
+                buildUrl:   BUILD_URL,
+                recipient:  env.NOTIFY_EMAIL
+            ])
+        }
+    }
+}
