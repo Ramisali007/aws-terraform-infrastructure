@@ -122,7 +122,7 @@ resource "aws_instance" "jenkins_controller" {
 
     # ── Terraform ──
     TF_VER="1.8.5"
-    curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VER}/terraform_${TF_VER}_linux_amd64.zip" -o /tmp/tf.zip
+    curl -fsSL "https://releases.hashicorp.com/terraform/$${TF_VER}/terraform_$${TF_VER}_linux_amd64.zip" -o /tmp/tf.zip
     unzip /tmp/tf.zip -d /usr/local/bin
 
     # ── Start Jenkins ──
@@ -166,7 +166,7 @@ resource "aws_instance" "jenkins_agent" {
 
     # ── Terraform ──
     TF_VER="1.8.5"
-    curl -fsSL "https://releases.hashicorp.com/terraform/${TF_VER}/terraform_${TF_VER}_linux_amd64.zip" -o /tmp/tf.zip
+    curl -fsSL "https://releases.hashicorp.com/terraform/$${TF_VER}/terraform_$${TF_VER}_linux_amd64.zip" -o /tmp/tf.zip
     unzip /tmp/tf.zip -d /usr/local/bin
 
     # ── tfsec ──
@@ -178,9 +178,9 @@ resource "aws_instance" "jenkins_agent" {
 
     # ── SonarScanner ──
     SONAR_VER="5.0.1.3006"
-    curl -fsSL "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-${SONAR_VER}-linux.zip" -o /tmp/sonar.zip
+    curl -fsSL "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-$${SONAR_VER}-linux.zip" -o /tmp/sonar.zip
     unzip /tmp/sonar.zip -d /opt
-    ln -sf /opt/sonar-scanner-${SONAR_VER}-linux/bin/sonar-scanner /usr/local/bin/sonar-scanner
+    ln -sf /opt/sonar-scanner-$${SONAR_VER}-linux/bin/sonar-scanner /usr/local/bin/sonar-scanner
 
     # ── Jenkins user for SSH agent ──
     useradd -m -s /bin/bash jenkins
