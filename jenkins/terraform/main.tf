@@ -39,49 +39,12 @@ data "aws_ami" "amazon_linux_2" {
 }
 
 # ── Security Groups ────────────────────────────────────────────────────────────
-resource "aws_security_group" "controller" {
-  name        = "devops-a4-jenkins-ctrl-sg"
-  vpc_id      = var.vpc_id
-
-  ingress {
-    from_port   = 8080
-    to_port     = 8080
-    protocol    = "tcp"
-    cidr_blocks = [var.my_ip]
-  }
-  ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.my_ip]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  tags = merge(local.tags, { Name = "jenkins-ctrl-sg" })
+data "aws_security_group" "controller" {
+  name = "devops-a4-jenkins-ctrl-sg"
 }
 
-resource "aws_security_group" "agent" {
-  name   = "devops-a4-jenkins-agent-sg"
-  vpc_id = var.vpc_id
-
-  ingress {
-    description     = "SSH from controller"
-    from_port       = 22
-    to_port         = 22
-    protocol        = "tcp"
-    security_groups = [aws_security_group.controller.id]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  tags = merge(local.tags, { Name = "jenkins-agent-sg" })
+data "aws_security_group" "agent" {
+  name = "devops-a4-jenkins-agent-sg"
 }
 
 # ── Jenkins Controller EC2 ────────────────────────────────────────────────────
@@ -89,7 +52,7 @@ resource "aws_instance" "jenkins_controller" {
   ami                    = data.aws_ami.amazon_linux_2.id
   instance_type          = "t3.medium"
   subnet_id              = var.public_subnet_id
-  vpc_security_group_ids = [aws_security_group.controller.id]
+  vpc_security_group_ids = [data.aws_security_group.controller.id]
   key_name               = var.key_pair_name
   associate_public_ip_address = true
 
@@ -142,7 +105,7 @@ resource "aws_instance" "jenkins_agent" {
   ami                    = data.aws_ami.amazon_linux_2.id
   instance_type          = "t3.medium"
   subnet_id              = var.private_subnet_id
-  vpc_security_group_ids = [aws_security_group.agent.id]
+  vpc_security_group_ids = [data.aws_security_group.agent.id]
   key_name               = var.key_pair_name
 
   user_data = <<-EOF
