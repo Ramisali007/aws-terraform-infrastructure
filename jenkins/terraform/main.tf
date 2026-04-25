@@ -32,7 +32,10 @@ locals {
 data "aws_ami" "amazon_linux_2" {
   most_recent = true
   owners      = ["amazon"]
-  filter { name = "name"; values = ["amzn2-ami-hvm-*-x86_64-gp2"] }
+  filter {
+    name   = "name"
+    values = ["amzn2-ami-hvm-*-x86_64-gp2"]
+  }
 }
 
 # ── Security Groups ────────────────────────────────────────────────────────────
@@ -40,9 +43,24 @@ resource "aws_security_group" "controller" {
   name        = "devops-a4-jenkins-ctrl-sg"
   vpc_id      = var.vpc_id
 
-  ingress { from_port = 8080; to_port = 8080; protocol = "tcp"; cidr_blocks = [var.my_ip] }
-  ingress { from_port = 22;   to_port = 22;   protocol = "tcp"; cidr_blocks = [var.my_ip] }
-  egress  { from_port = 0;    to_port = 0;    protocol = "-1";  cidr_blocks = ["0.0.0.0/0"] }
+  ingress {
+    from_port   = 8080
+    to_port     = 8080
+    protocol    = "tcp"
+    cidr_blocks = [var.my_ip]
+  }
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = [var.my_ip]
+  }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
   tags = merge(local.tags, { Name = "jenkins-ctrl-sg" })
 }
 
@@ -52,10 +70,17 @@ resource "aws_security_group" "agent" {
 
   ingress {
     description     = "SSH from controller"
-    from_port       = 22; to_port = 22; protocol = "tcp"
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
     security_groups = [aws_security_group.controller.id]
   }
-  egress { from_port = 0; to_port = 0; protocol = "-1"; cidr_blocks = ["0.0.0.0/0"] }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
   tags = merge(local.tags, { Name = "jenkins-agent-sg" })
 }
 
@@ -104,7 +129,11 @@ resource "aws_instance" "jenkins_controller" {
     systemctl enable jenkins && systemctl start jenkins
   EOF
 
-  root_block_device { volume_size = 50; volume_type = "gp3"; encrypted = true }
+  root_block_device {
+    volume_size = 50
+    volume_type = "gp3"
+    encrypted   = true
+  }
   tags = merge(local.tags, { Name = "jenkins-controller" })
 }
 
@@ -159,7 +188,11 @@ resource "aws_instance" "jenkins_agent" {
     # (Public key is added manually via controller after provisioning)
   EOF
 
-  root_block_device { volume_size = 50; volume_type = "gp3"; encrypted = true }
+  root_block_device {
+    volume_size = 50
+    volume_type = "gp3"
+    encrypted   = true
+  }
   tags = merge(local.tags, { Name = "jenkins-agent", Label = "linux-agent" })
 }
 
